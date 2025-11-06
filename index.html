@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>augustin — chaos</title>
+<style>
+  :root{
+    --bg:#0b0b0b;
+    --glow: 0 0 30px rgba(255,255,255,0.06);
+  }
+  html,body{height:100%;margin:0;background:var(--bg);overflow:hidden;font-family:system-ui,Segoe UI,Roboto,Helvetica,Arial,sans-serif}
+  .center{
+    position:absolute;inset:0;display:flex;align-items:center;justify-content:center;z-index:50;pointer-events:none;
+  }
+  h1{
+    font-size:clamp(48px,14vw,220px);letter-spacing:0.02em;color:white;text-transform:lowercase;position:relative;
+    filter:drop-shadow(0 6px 30px rgba(0,0,0,0.8));
+  }
+  /* Glitch layers */
+  .glitch{
+    position:relative;
+    pointer-events:auto;
+    user-select:none;
+  }
+  .glitch::before, .glitch::after{
+    content:attr(data-text);
+    position:absolute;left:0;top:0;width:100%;height:100%;
+    mix-blend-mode:screen;opacity:0.9;
+  }
+  .glitch::before{color:#ff004d;transform:translate(-6px,-2px);clip-path:rect(0,9999px,60px,0);animation:glitchTop 2s infinite linear}
+  .glitch::after{color:#00ffd5;transform:translate(6px,2px);clip-path:rect(60px,9999px,9999px,0);animation:glitchBot 1.8s infinite linear}
+  @keyframes glitchTop{0%{transform:translate(-6px,-2px)}10%{transform:translate(10px,-4px)}20%{transform:translate(-8px,3px)}30%{transform:translate(6px,-6px)}40%{transform:translate(0,0)}50%{transform:translate(-12px,2px)}60%{transform:translate(8px,-1px)}70%{transform:translate(-6px,4px)}80%{transform:translate(2px,-2px)}90%{transform:translate(-10px,1px)}100%{transform:translate(-6px,-2px)} }
+  @keyframes glitchBot{0%{transform:translate(6px,2px)}10%{transform:translate(-8px,6px)}20%{transform:translate(10px,-3px)}30%{transform:translate(-6px,8px)}40%{transform:translate(0,0)}50%{transform:translate(12px,-2px)}60%{transform:translate(-4px,6px)}70%{transform:translate(6px,-4px)}80%{transform:translate(-2px,2px)}90%{transform:translate(10px,-5px)}100%{transform:translate(6px,2px)} }
+
+  /* flicker background and random hue shifts */
+  .bg-flicker{
+    position:fixed;inset:0;z-index:0;pointer-events:none;background:radial-gradient(circle at 20% 30%, rgba(255,255,255,0.03), transparent 10%),
+      radial-gradient(circle at 80% 70%, rgba(255,255,255,0.02), transparent 12%), linear-gradient(45deg,#08121a,#0b0016);
+    animation: hueSpin 12s infinite linear, bgPulse 4s infinite ease-in-out;
+    mix-blend-mode:screen;
+  }
+  @keyframes hueSpin{0%{filter:hue-rotate(0deg)}50%{filter:hue-rotate(120deg)}100%{filter:hue-rotate(360deg)}}
+  @keyframes bgPulse{0%{opacity:0.9}50%{opacity:1}100%{opacity:0.9}}
+
+  /* tiny UI controls */
+  .controls{position:fixed;right:16px;top:16px;z-index:60;display:flex;gap:8px}
+  .btn{background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.08);color:white;padding:8px 12px;border-radius:10px;backdrop-filter:blur(4px);cursor:pointer}
+
+  /* screen shake when chaotic */
+  .shake{animation:shake 0.6s infinite linear}
+  @keyframes shake{0%{transform:translate(0,0)}25%{transform:translate(-6px,4px) rotate(-0.6deg)}50%{transform:translate(4px,-6px) rotate(0.6deg)}75%{transform:translate(-4px,6px) rotate(-0.6deg)}100%{transform:translate(0,0)}}
+
+  /* small footer hint */
+  .hint{position:fixed;left:16px;bottom:16px;color:rgba(255,255,255,0.5);font-size:12px;z-index:60}
+
+  /* overlay to force click (autoplay fallback) */
+  .launch-overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,0.45);z-index:80}
+  .launch-overlay .cta{background:linear-gradient(135deg,#ff005c,#00ffd5);color:#050505;padding:20px 30px;border-radius:14px;font-weight:700;box-shadow:0 8px 30px rgba(0,0,0,0.6);cursor:pointer}
+
+</style>
+</head>
+<body>
+  <div class="bg-flicker" id="bg"></div>
+  <canvas id="c" width="800" height="600" style="position:fixed;inset:0;z-index:10"></canvas>
+
+  <div class="center">
+    <h1 class="glitch" id="name" data-text="augustin">augustin</h1>
+  </div>
+
+  <div class="controls">
+    <button class="btn" id="toggleSound">Désactiver son</button>
+    <button class="btn" id="randomize">+ Chaotique</button>
+  </div>
+  <div class="hint">Clique pour lancer — puis prépare-toi.</div>
+
+  <div class="launch-overlay" id="overlay">
+    <div class="cta" id="startBtn">CLIQUE ICI POUR LANCER LE BORDEL</div>
+  </div>
+
+<script>
+// --- Canvas particles: color bursts ---
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let W = canvas.width = innerWidth; let H = canvas.height = innerHeight;
+window.addEventListener('resize', ()=>{W=canvas.width=innerWidth;H=canvas.height=innerHeight});
+
+class Particle{
+  constructor(x,y, hue){this.x=x;this.y=y;this.vx=(Math.random()-0.5)*8;this.vy=(Math.random()-0.5)*8;this.size=2+Math.random()*6;this.life=60+Math.random()*80;this.hue=hue}
+  update(){this.x+=this.vx;this.y+=this.vy;this.vx*=0.98;this.vy*=0.98;this.size*=0.98;this.life--}
+  draw(){ctx.beginPath();ctx.fillStyle=`hsl(${this.hue},100%,60%)`;ctx.globalAlpha=Math.max(0, this.life/120);ctx.arc(this.x,this.y,this.size,0,Math.PI*2);ctx.fill();}
+}
+let parts=[];
+function burst(x,y,count=60){const base = Math.random()*360;for(let i=0;i<count;i++)parts.push(new Particle(x,y,(base+i*6)%360));}
+
+function loop(){ctx.clearRect(0,0,W,H);
+  // subtle trailing
+  ctx.fillStyle='rgba(3,3,3,0.2)';ctx.fillRect(0,0,W,H);
+  for(let i=parts.length-1;i>=0;i--){const p=parts[i];p.update();p.draw();if(p.life<=0||p.size<0.3)parts.splice(i,1);}requestAnimationFrame(loop);}loop();
+
+// make random bursts occasionally
+let chaosLevel=1; // 1..5
+setInterval(()=>{if(Math.random() < 0.8){const x=Math.random()*W;const y=Math.random()*H;burst(x,y,20*chaosLevel);} },400);
+
+// --- text jitter and random effects ---
+const nameEl = document.getElementById('name');
+function pulseName(){nameEl.style.transform = `scale(${1+Math.random()*0.06}) rotate(${(Math.random()-0.5)*2}deg)`;nameEl.style.opacity = 0.85+Math.random()*0.2}
+setInterval(pulseName,120);
+
+// occasional big burst at center synced with shake
+function bigBoom(){burst(W/2,H/2,120+Math.floor(Math.random()*200));document.body.classList.add('shake');setTimeout(()=>document.body.classList.remove('shake'),600);}
+setInterval(()=>{if(Math.random() < 0.25) bigBoom();},2000);
+
+// --- WebAudio: messy noise + glitch beeps ---
+let audioCtx, master;
+let playing = false;
+function initAudio(){audioCtx = new (window.AudioContext || window.webkitAudioContext)();master=audioCtx.createGain();master.gain.value=0.6;master.connect(audioCtx.destination);
+}
+
+function noiseBurst(volume=0.15,duration=0.6){const bufferSize = audioCtx.sampleRate * duration;const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);const data=buffer.getChannelData(0);for(let i=0;i<bufferSize;i++)data[i]=(Math.random()*2-1)*Math.exp(-i/bufferSize*2);const node = audioCtx.createBufferSource();node.buffer=buffer;const g=audioCtx.createGain();g.gain.value=volume;node.connect(g);g.connect(master);node.start();setTimeout(()=>{node.stop();node.disconnect();g.disconnect();},duration*1000+50)}
+
+function glitchSeq(){if(!playing) return; const now=audioCtx.currentTime;const osc = audioCtx.createOscillator();osc.type='sawtooth';osc.frequency.setValueAtTime(80+Math.random()*120, now);
+const g=audioCtx.createGain();g.gain.value=0.0001;osc.connect(g);g.connect(master);osc.start();
+// quick stutter
+g.gain.exponentialRampToValueAtTime(0.2, now+0.02);
+g.gain.exponentialRampToValueAtTime(0.0001, now+0.12);
+osc.stop(now+0.14);
+}
+
+function startChaos(){if(!audioCtx) initAudio();if(audioCtx.state==='suspended') audioCtx.resume();playing=true;overlay.style.display='none';startAmbient();}
+
+function startAmbient(){if(!playing) return; // ambient: gentle oscillators + occasional noise
+  // low drone
+  const drone = audioCtx.createOscillator();drone.type='sine';drone.frequency.value=40+Math.random()*40;const dg=audioCtx.createGain();dg.gain.value=0.03;drone.connect(dg);dg.connect(master);drone.start();
+  // random events
+  const ev = setInterval(()=>{if(!playing){clearInterval(ev);drone.stop();dg.disconnect();return;} if(Math.random()<0.6) noiseBurst(0.08+Math.random()*0.18,0.15+Math.random()*0.7); if(Math.random()<0.6) glitchSeq(); if(Math.random()<0.08) bigBoom();},260);
+}
+
+// overlay and controls
+const overlay = document.getElementById('overlay');const startBtn = document.getElementById('startBtn');
+startBtn.addEventListener('click', ()=>{try{startChaos();}catch(e){console.error(e);}});
+
+// toggle sound
+const toggle = document.getElementById('toggleSound');toggle.addEventListener('click', ()=>{
+  if(!audioCtx){toggle.textContent='Son inactif';return;} playing = !playing; if(!playing){master.gain.value=0;toggle.textContent='Activer son';}else{master.gain.value=0.6;toggle.textContent='Désactiver son';}}
+);
+
+// randomize chaos intensity
+const randomize = document.getElementById('randomize');randomize.addEventListener('click', ()=>{chaosLevel = Math.min(6, chaosLevel+1); for(let i=0;i<3;i++)burst(Math.random()*W,Math.random()*H,20*chaosLevel);document.body.style.filter = `hue-rotate(${Math.floor(Math.random()*360)}deg)`});
+
+// cheeky automatic small glitches to DOM
+setInterval(()=>{document.documentElement.style.setProperty('--glow', `${Math.random()*40}px ${Math.random()*40}px ${10+Math.random()*60}px rgba(255,255,255,0.03)`); if(Math.random()<0.12){nameEl.dataset.text = Math.random().toString(36).slice(2,8); nameEl.textContent=nameEl.dataset.text; setTimeout(()=>{nameEl.dataset.text='augustin';nameEl.textContent='augustin';},220);} },300);
+
+// mouse interaction creates bursts
+window.addEventListener('mousemove', (e)=>{if(Math.random()<0.06) burst(e.clientX,e.clientY,6);});
+window.addEventListener('click', (e)=>{burst(e.clientX,e.clientY,30); if(audioCtx && playing) glitchSeq();});
+
+// small fallback: try autoplay (may be blocked)
+window.addEventListener('load', ()=>{try{if(!audioCtx) initAudio(); // try playing a tiny click
+  const t = setTimeout(()=>{if(audioCtx.state!=='running'){overlay.style.display='flex'}},300);}catch(e){overlay.style.display='flex'}});
+
+// secret keyboard chaos
+window.addEventListener('keydown',(e)=>{if(e.key==='b'){bigBoom(); if(audioCtx && playing) noiseBurst(0.3,0.6);} if(e.key==='r'){location.reload();}});
+
+</script>
+<div id="errors"></div>
+<script>
+// --- Fake error popups ---
+const errContainer = document.getElementById('errors');
+function spawnError(){
+  const msgs = [
+    "Erreur critique : augustin.exe a avalé un trombone.",
+    "Warning : ton PC chauffe comme un micro-ondes.",
+    "Erreur système : toi t'as cliqué trop fort.",
+    "Alerte : Un pigeon tente de se connecter au wifi.",
+    "FATAL ERROR : ton pote vient de perdre 3 neurones.",
+    "Kernel Panic : c'est la faute d'Augustin, 100% sûr.",
+    "Protocole de sécurité : danse Fortnite obligatoire.",
+    "Windows a décidé de ne plus travailler aujourd'hui.",
+    "Erreur 404 : compétence introuvable.",
+    "Alerte rouge : le café est vide.",
+  ];
+  const box = document.createElement('div');
+  box.textContent = msgs[Math.floor(Math.random()*msgs.length)];
+  box.style.position = 'fixed';
+  box.style.left = Math.random()*80 + 'vw';
+  box.style.top = Math.random()*80 + 'vh';
+  box.style.background = 'rgba(255,0,0,0.8)';
+  box.style.color = 'white';
+  box.style.padding = '8px 14px';
+  box.style.fontSize = '14px';
+  box.style.border = '2px solid black';
+  box.style.borderRadius = '6px';
+  box.style.boxShadow = '0 0 20px rgba(255,0,0,0.9)';
+  box.style.pointerEvents = 'none';
+  errContainer.appendChild(box);
+  setTimeout(()=>{box.remove();},2000);
+}
+setInterval(()=>{if(Math.random()<0.7) spawnError();},350);
+</script>
+
+
+<!-- EXTRA MAYHEM: BSOD, explosions, fake scanner, gifs, ramp to MAX CHAOS -->
+<style>
+/* BSOD style */
+.bsod{position:fixed;inset:0;background:#0b3ba6;color:#fff;display:flex;align-items:center;justify-content:center;flex-direction:column;z-index:9999;font-family:monospace;font-size:20px;transform:scale(1);}
+.bsod h2{font-size:36px;margin:0 0 8px}
+/* shattered overlay */
+.shatter{position:fixed;inset:0;pointer-events:none;z-index:9000;background-image:radial-gradient(circle at 20% 30%, rgba(255,255,255,0.02), transparent 10%), url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600"><g fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="6"><path d="M0 100 L200 90 L400 180 L800 120"/></g></svg>');background-size:cover;opacity:0;transition:opacity 0.25s ease}
+/* floating meme gifs */
+.float-gif{position:fixed;width:120px;height:120px;z-index:8500;pointer-events:none;transform:translateZ(0);opacity:0.95}
+/* virus scanner box */
+.scan-box{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);background:rgba(0,0,0,0.85);color:#0ff;border:2px solid #0ff;padding:18px;border-radius:8px;z-index:9800;font-family:monospace}
+.scan-bar{width:420px;height:14px;background:#012;padding:3px;border-radius:6px;overflow:hidden}
+.scan-fill{height:100%;width:0%;background:linear-gradient(90deg,#0ff,#0f4);}
+</style>
+
+<div id="shatter" class="shatter"></div>
+<div id="floatingGifs"></div>
+
+<script>
+(function(){
+  const errors = errContainer || document.getElementById('errors');
+  // Intensify fake errors
+  function spawnBSOD(){
+    const b = document.createElement('div');b.className='bsod';b.innerHTML=`<h2>:(</h2><div>Votre ordinateur a rencontré une erreur critique.</div><div style="margin-top:12px;opacity:0.85">Stop code: AUGUSTIN_NOT_FOUND</div>`;
+    document.body.appendChild(b);
+    setTimeout(()=>{b.remove();},2500);
+  }
+
+  function spawnShatter(){const s=document.getElementById('shatter');s.style.opacity=1;setTimeout(()=>s.style.opacity=0,900);}
+
+  // fake scanner modal
+  function fakeScan(){
+    const box = document.createElement('div');box.className='scan-box';box.innerHTML=`<div style="font-weight:700">SCANNING... AUGUSTIN_ROOT</div><div style="margin:10px 0" class="scan-bar"><div class="scan-fill"></div></div><div style="opacity:0.8;margin-top:6px">Found: 1 virus (meme+rage.exe)</div>`;
+    document.body.appendChild(box);
+    const fill = box.querySelector('.scan-fill');
+    let p=0;const t=setInterval(()=>{p+=Math.random()*12;p=Math.min(100,p);fill.style.width=p+'%'; if(p>=100){clearInterval(t); setTimeout(()=>{box.remove();},900);} },80);
+  }
+
+  // floating gifs
+  const gifUrls = [
+    'https://i.imgur.com/4AiXzf8.gif', // silly
+    'https://i.imgur.com/1J2XgXG.gif',
+    'https://i.imgur.com/6XJQZxC.gif'
+  ];
+  function spawnGif(){const f=document.createElement('img');f.className='float-gif';f.src=gifUrls[Math.floor(Math.random()*gifUrls.length)];f.style.left=Math.random()*80+'vw';f.style.top=Math.random()*80+'vh';f.style.transform=`rotate(${(Math.random()-0.5)*30}deg)`;document.getElementById('floatingGifs').appendChild(f);setTimeout(()=>f.remove(),3500);} 
+
+  // ramp to insane chaos
+  function goFullMadness(){
+    // increase particle rate
+    chaosLevel = 8;
+    // make errors non stop for a while
+    const er = setInterval(()=>{spawnError(); if(Math.random()<0.5) spawnBSOD(); if(Math.random()<0.6) spawnShatter(); if(Math.random()<0.4) spawnGif(); if(Math.random()<0.5) fakeScan();},120);
+    // audio: continuous harsh noise
+    if(audioCtx && playing){
+      const harsh = audioCtx.createOscillator();harsh.type='square';harsh.frequency.value=200;const hg=audioCtx.createGain();hg.gain.value=0.06;harsh.connect(hg);hg.connect(master);harsh.start();
+      setTimeout(()=>{harsh.stop();hg.disconnect();},12000);
+    }
+    // escalate visual chaos: continuous center explosions
+    const bb = setInterval(()=>{bigBoom();},300);
+    // stop escalation after some seconds
+    setTimeout(()=>{clearInterval(er);clearInterval(bb); chaosLevel=3;},12000);
+  }
+
+  // ultimate sequence when user presses key U
+  window.addEventListener('keydown', (e)=>{if(e.key.toLowerCase()==='u'){goFullMadness();}}
+  );
+
+  // auto trigger hate-mode after a while of viewing
+  let watch=0;const watchInt = setInterval(()=>{watch++; if(watch===25){goFullMadness(); clearInterval(watchInt);} },1000);
+
+  // tiny extra: clickable nuke
+  const nukeBtn = document.createElement('div');nukeBtn.style.position='fixed';nukeBtn.style.right='18px';nukeBtn.style.bottom='18px';nukeBtn.style.zIndex=9900;nukeBtn.style.padding='8px 12px';nukeBtn.style.background='linear-gradient(90deg,#ff0,#f00)';nukeBtn.style.color='#000';nukeBtn.style.fontWeight='700';nukeBtn.style.borderRadius='10px';nukeBtn.style.cursor='pointer';nukeBtn.textContent='NUKE';nukeBtn.title='Pousse ça et il pleure';document.body.appendChild(nukeBtn);
+  nukeBtn.addEventListener('click', ()=>{goFullMadness();});
+
+})();
+</script>
+
+
+<!-- FLASHES + WAR AUDIO: non-repetitive chaos -->
+<style>
+.flash-overlay{position:fixed;inset:0;z-index:9500;pointer-events:none;background:rgba(255,255,255,0);mix-blend-mode:screen;opacity:0;transition:opacity 0.06s linear}
+</style>
+<div id="flash" class="flash-overlay"></div>
+
+<script>
+(function(){
+  const flash = document.getElementById('flash');
+  // visual flashes: quick white, colored, and invert moments
+  function doFlash(){
+    const t = Math.random()*220 + 60; // duration ms
+    const colorChance = Math.random();
+    if(colorChance < 0.3) flash.style.background = 'rgba(255,255,255,0.95)';
+    else if(colorChance < 0.6) flash.style.background = 'rgba(255,20,147,0.85)';
+    else flash.style.background = 'rgba(0,255,200,0.85)';
+    flash.style.opacity = 1;
+    // quick random CSS filters to body for disorientation
+    document.body.style.filter = `contrast(${1.2+Math.random()*1.2}) saturate(${1+Math.random()*2}) hue-rotate(${Math.floor(Math.random()*360)}deg)`;
+    setTimeout(()=>{flash.style.opacity = 0; document.body.style.filter = '';}, t);
+  }
+  // burst flashes rhythmically but unpredictably
+  const flashInt = setInterval(()=>{ if(Math.random()<0.55) doFlash(); if(Math.random()<0.06) for(let i=0;i<3;i++) setTimeout(doFlash, i*40); },140);
+
+  // WAR AUDIO: multi-voice, random detune, panned explosions, noise sweep
+  function startWarAudio(){
+    if(!audioCtx) try{initAudio()}catch(e){return}
+    const now = audioCtx.currentTime;
+    // create multiple oscillators with variable wave types
+    const oscCount = 6 + Math.floor(Math.random()*6);
+    const oscs = [];
+    for(let i=0;i<oscCount;i++){
+      const o = audioCtx.createOscillator();
+      const type = ['sine','square','sawtooth','triangle'][Math.floor(Math.random()*4)];
+      o.type = type;
+      o.frequency.value = 40 + Math.random()*2400;
+      // detune for chaotic beating
+      o.detune.value = (Math.random()-0.5)*800;
+      const g = audioCtx.createGain(); g.gain.value = 0.0001 + Math.random()*0.12;
+      const p = audioCtx.createStereoPanner(); p.pan.value = (Math.random()-0.5)*2;
+      o.connect(g); g.connect(p); p.connect(master);
+      o.start(now + Math.random()*0.05);
+      // ramp and stop times
+      const dur = 1 + Math.random()*6;
+      g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+      o.stop(now + dur + 0.05);
+      oscs.push(o);
+    }
+    // heavy noise sweeps
+    const noiseDur = 0.6 + Math.random()*2.4;
+    const bufferSize = audioCtx.sampleRate * noiseDur;
+    const buffer = audioCtx.createBuffer(1, bufferSize, audioCtx.sampleRate);
+    const data = buffer.getChannelData(0);
+    for(let i=0;i<bufferSize;i++){data[i] = (Math.random()*2-1) * Math.exp(-i/bufferSize*1.4);} 
+    const src = audioCtx.createBufferSource(); src.buffer = buffer;
+    const ng = audioCtx.createGain(); ng.gain.value = 0.02 + Math.random()*0.3;
+    const pan = audioCtx.createStereoPanner(); pan.pan.value = (Math.random()-0.5)*2;
+    src.connect(ng); ng.connect(pan); pan.connect(master);
+    src.start(); src.stop(audioCtx.currentTime + noiseDur + 0.05);
+
+    // metallic stutters
+    for(let i=0;i<3;i++) setTimeout(()=>{if(playing) glitchSeq();}, 100 + Math.random()*800);
+  }
+
+  // unpredictably trigger more war audio sequences
+  const warLoop = setInterval(()=>{ if(Math.random()<0.35 && playing) startWarAudio(); if(Math.random()<0.12) doFlash(); if(Math.random()<0.08) bigBoom(); }, 420);
+
+  // ramp: when goFullMadness is called, push more intense flashing and continuous war audio
+  const origGo = window.goFullMadness;
+  window.goFullMadness = function(){
+    // do what it did before
+    if(typeof origGo === 'function') origGo();
+    // heavy flash storm
+    const storm = setInterval(()=>{ for(let i=0;i< (3 + Math.floor(Math.random()*6)); i++) setTimeout(doFlash, i*30 + Math.random()*120); if(Math.random()<0.35) startWarAudio(); }, 300);
+    // more constant noise until 13s later
+    setTimeout(()=>{clearInterval(storm);},13000);
+  };
+
+  // additional manual triggers
+  window.addEventListener('keydown',(e)=>{ if(e.key==='f') for(let i=0;i<5;i++) setTimeout(doFlash, i*40); if(e.key==='m') startWarAudio(); });
+
+})();
+</script>
+
+</body>
+</html>
